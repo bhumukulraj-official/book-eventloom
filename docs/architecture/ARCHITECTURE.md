@@ -1,39 +1,50 @@
 # Architecture — EventLoom
 
-Status: approved minimal design. No source code, migrations or runtime behavior is claimed to exist.
+Status: proposed minimal design for the ₹29,000 bounded pilot. No source code, migrations or runtime behavior is claimed to exist. Decision records are in `adr/`.
 
 ## Deployment shape and modules
-**Next.js full-stack application with server-side domain modules.** Prefer one deployable business backend to keep the ₹29,000 envelope realistic. The list originally suggests: `Next.js, Stripe/Razorpay, NextAuth, Supabase`. Select maintained supported versions during implementation; do not freeze Next.js 14 or particular AI model names merely because the idea list mentions them.
 
-Modules: identity/configuration → event, ticket, checkin → provider adapters → audit/error handling. UI requests pass through server-side validation and domain permissions before database writes or provider calls. For a worker-only tool, configuration uses an operator-only file/environment, not unnecessary registration screens.
+**One Next.js full-stack application with one provider-hosted checkout and a bounded worker.** Modules: organizer identity/event setup → public event → transactional reservation/capacity hold → provider checkout/callback verification → signed QR ticket → connected entrance check-in → attendee export/refund decision → audit. Every mutation passes server-side validation and event-scope authorization. No card handling, offline sync, resale or marketplace module exists.
 
-Data flow: authorized input → validation/limits → persist minimal record → apply domain logic → human review where required → authorized external action/export → persisted outcome. Slow external operations use a bounded job table/worker where necessary. Start with cron or Postgres-backed job records; add Redis/BullMQ only if workflow concurrency/retry demands justify the extra service (the workflow-builder idea may warrant it after measurement).
+Data flow: published event → reservation/capacity hold → provider checkout → verified callback → ticket/QR → online check-in → export. Reservation expiry and provider processing are queued/retryable; event setup and check-in are synchronous. Provider failure leaves visible unverified state and no unpaid ticket.
 
-## Conceptual data model
-- `Event(capacity,pricePaise,startsAt)`
-- `Ticket(eventId,buyerId,qrHash,status)`
-- `Checkin(ticketId,at,operatorId)`
-- Add stable IDs, created/updated timestamps and owner/business scope to persisted entities; keep personal fields only when required.
-- Job/Event when asynchronous: id, sourceEventId (unique per provider), entityId, state, attempts, nextAttemptAt and sanitized lastError. Replaying the same event must not duplicate an external effect.
-- AuditEntry: actor, action, resource, timestamp, outcome; redact tokens and sensitive bodies.
+## Conceptual data model and access
 
-Storage proposal: **PostgreSQL for business records and job/event state**. Objects are private by default and referenced by key; downloads require authorized expiring links. DB foreign keys and indexes are to be implemented after entity/volume approval, not presumed present. Enforce relationship ownership and unique provider IDs. Store financial values as integer paise with currency; choose exact decimal arithmetic for rates/quantities, and define rounding before invoice/royalty/calorie-independent calculations.
+- `Event(id,businessId,title,description,startsAt,timeZone,venue,capacity,priceMinor,currency,salesWindow,status)` — Organizer read/write/publish; Buyer/Public read published fields; Entrance read assigned event.
+- `Reservation(id,eventId,buyerRef,quantity,status,expiresAt,providerCheckoutRef,version)` — Organizer read; Buyer read/create own; Worker create/update. Capacity hold is transactional.
+- `Ticket(id,eventId,reservationId,ticketNumber,qrTokenHash,status,issuedAt)` — Organizer read; Buyer read own; Entrance read/validate; Worker create. Unique QR/ticket identifier.
+- `CheckIn(id,ticketId,eventId,operatorId,status,checkedInAt)` — Organizer/Entrance read/create for assigned event; Worker read. Unique successful check-in per ticket.
+- `ProviderEvent(id,businessId,providerEventId,providerReference,payloadHash,processedAt)` — Worker create; unique provider event/reference.
+- `RefundDecision(id,ticketId,status,reason,actor,createdAt)` — Organizer read/write; Buyer read own outcome; Entrance read admission status; Worker read.
+- `AuditEntry(actor,action,resource,timestamp,outcome)` — Organizer read; service append. Redact buyer/provider fields.
+
+All entities carry stable IDs, business scope and created/updated timestamps. Money is integer minor units with currency. Capacity holds, provider references, ticket identifiers and successful check-ins have uniqueness/transaction guards. Exact constraints/retention are implemented after EL-01 to EL-07 close.
 
 ## State flow and invariants
+
 `reserved → payment_pending → paid → issued → checked_in_or_cancelled`
 
-Reject actions that do not apply to the current state; use a version/transaction guard on competing mutations. A failed provider action preserves retryable state and visible failure evidence. Finished/approved financial or contractual outputs are versioned rather than silently overwritten. No public publication or irreversible write is triggered merely by displaying a preview.
+- Checkout start creates `reserved` with expiry and a transactional capacity hold; provider checkout moves to `payment_pending`.
+- Verified payment before expiry: `payment_pending → paid`; ticket issuance: `paid → issued` with unique QR. Expired/failed payment releases the hold under EL-02 and issues no ticket.
+- Valid first scan: `issued → checked_in_or_cancelled` with `checked_in`; duplicate scan returns the existing result and never a second check-in.
+- Refund/cancellation under EL-05: `issued/checked_in → checked_in_or_cancelled` with `cancelled` and the approved admission/refund outcome; capacity treatment follows EL-05.
+- Duplicate provider callbacks and ticket/export retries are idempotent. Offline scanning is not supported; disconnected scans are not confirmed.
+
+Reject invalid transitions and stale versions. Capacity is enforced transactionally. A failed provider action preserves retryable state and visible evidence.
 
 ## Security and privacy model
-- Default single-business scope. Every resource query checks ownership/membership; role checking alone is insufficient. Explicitly public pages expose only publishable fields.
-- Operator authentication: use one maintained auth mechanism with secure sessions/CSRF protection as applicable. If worker-only, restrict OS/service account and configuration access instead. No phone OTP requirement without a real user need.
-- Store secrets on the server/environment; encrypt long-lived provider tokens and rotate on handover. HTTPS; never ship a service key to browser JavaScript.
-- Validate file type/size and identifiers; sanitize rendered rich text; parameterize DB access; rate-limit public entry points; avoid private-network URL fetching and revalidate redirects/DNS for any URL ingestion.
-- Validate provider webhook signature over the required raw payload; reject stale/replayed events when supported; persist before acknowledging when reliable processing requires it.
-- Use test data before production. Agree retention/deletion, access logs, backup retention and third-party processing consent with the client. Do not put original client screenshots/data in public portfolios.
+
+- Single-event scope. Every reservation, ticket, check-in and export query checks event/role ownership; public routes expose only published event fields.
+- Use one maintained auth mechanism with secure sessions. Organizer manages event/refunds/exports; entrance only validates/checks in; buyer accesses only own ticket; worker cannot approve refunds.
+- Verify payment callback signatures over the required payload and persist before acknowledging. Validate QR signatures, event/ticket status and export fields; parameterize database access.
+- Store QR token hashes and minimal PII; use signed, unguessable, event/ticket-scoped payloads. Record audit for checkout, payment, issue, check-in, refund and denied attempts.
+- Use provider test mode and synthetic buyers until production approval. Agree retention/backup and entrance connectivity before live sales.
 
 ## Product-specific safety / design decisions
-- Capacity allocation and webhook retries must not oversell or double-issue.
-- Refund policy requires owner approval.
 
-These are proposed guardrails, not signed ADRs. Full OpenAPI, database DDL, exhaustive state diagrams and vendor-specific code contracts are intentionally deferred until approved scope/provider access.
+- Capacity is transactionally held and never oversold.
+- No ticket is issued before verified payment; unpaid/expired/mismatched payments issue none.
+- A ticket has at most one successful check-in; duplicate/copied/refunded/cancelled tickets are rejected.
+- Check-in is online only. No offline scan is represented as confirmed.
+
+These decisions are recorded with Status, Context, Decision and Consequences in `adr/`.

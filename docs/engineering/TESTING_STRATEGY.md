@@ -1,32 +1,36 @@
 # Testing and acceptance — EventLoom
 
-Proposed plan; **no tests have been executed and no acceptance passed**.
+Status: **cases defined; execution not yet recorded**. Use an approved payment sandbox, synthetic event/buyers and entrance devices. Every case needs fixture, environment, provider mode, result, timestamp, reviewer and sanitized evidence.
 
-## Feature traceability
-| Test / requirement | Scenario | Expected evidence |
-|---|---|---|
-| AT-01 / F1 | Publish one paid event with limited capacity | Approved fixture exercises the workflow; operator verifies persisted result or exported artifact, correct permission and a clear error for invalid input. |
-| AT-02 / F2 | Create provider-hosted checkout | Approved fixture exercises the workflow; operator verifies persisted result or exported artifact, correct permission and a clear error for invalid input. |
-| AT-03 / F3 | Issue unique QR ticket after verified payment | Approved fixture exercises the workflow; operator verifies persisted result or exported artifact, correct permission and a clear error for invalid input. |
-| AT-04 / F4 | Scan tickets once at the entrance and export attendee list | Approved fixture exercises the workflow; operator verifies persisted result or exported artifact, correct permission and a clear error for invalid input. |
+## Feature acceptance cases
 
-## Domain-specific review
-- Verify the exact sequence `reserved → payment_pending → paid → issued → checked_in_or_cancelled` on approved fixtures, including a rejected/failed branch; record actual transition guards in implementation tests.
-- Validate the entity relationships in ARCHITECTURE.md: deleting or editing one event cannot corrupt related ticket records; archived records follow the agreed retention policy.
-- Review each product-specific constraint below with a named business owner, not only a developer:
-- Capacity allocation and webhook retries must not oversell or double-issue.
-- Refund policy requires owner approval.
+| ID | Feature | Pass case | Fail case |
+|---|---|---|---|
+| EL-F1-P / EL-F1-F | Capacity-limited event | **Pass:** the organizer publishes one valid event with capacity, price, sales window and approved public fields. | **Fail:** invalid capacity/price/date leaves the event unpublished; buyer/entrance/anonymous cannot edit; cross-organizer access is denied. |
+| EL-F2-P / EL-F2-F | Checkout/reservation | **Pass:** a buyer starts provider-hosted checkout and receives a time-limited reservation with the correct amount/currency and capacity hold. | **Fail:** sold-out/closed event, provider outage or capacity race creates no valid ticket and shows retry/sold-out state; buyer cannot set amount/confirm payment. |
+| EL-F3-P / EL-F3-F | Verified payment/QR ticket | **Pass:** a valid sandbox callback for the reservation issues one unique signed QR ticket with minimal PII. | **Fail:** invalid signature, amount/currency mismatch, duplicate reference or expired reservation issues no ticket and no false paid state; buyer/entrance cannot mark paid/issue. |
+| EL-F4-P / EL-F4-F | Check-in/export | **Pass:** the first valid scan records one check-in with operator/timestamp; organizer exports approved attendee fields. | **Fail:** duplicate/invalid/refunded/cancelled ticket is rejected without changing the first check-in; disconnected scan is not confirmed; entrance cannot export unless granted; anonymous/cross-event access is denied. |
 
-## Automated checks before release
-- Unit: validation boundaries, state guards, deterministic totals/rules and timezone-sensitive dates. Financial units must survive save/read/export without a 100x error.
-- Integration: DB constraints, provider sandbox request/response mapping, denied OAuth scope, timeout/rate limit and expired credentials. No mock-only “production ready” claim.
-- Retry/concurrency: resend one input/event twice, crash after persistence and retry, then prove no duplicate irreversible action. Test concurrent requests to a scarce slot/stock/ticket when applicable.
-- Access control: anonymous user denied on private routes; user A cannot read/update user B objects; operator access cannot disclose secrets. Worker-only configuration permissions tested instead of irrelevant signup tests.
-- Abuse: oversize/malformed upload, injected HTML/script, prompt injection for AI paths, invalid webhook signature and unsafe URLs where those surfaces exist.
-- End-to-end: approved fixture through F1–F4 to final visible artifact/history; UI loading/empty/error/retry states and keyboard/mobile checks where UI exists.
+## Capacity, payment and check-in checks
 
-## Operational acceptance
-Deploy staging, run smoke test, restore backup into isolated storage/database and verify one representative record/artifact. Validate error notifications without posting private data. Record tested provider sandbox versus production clearly, with consent for any production test transaction.
+- Verify every transition in `PILOT_SPEC.md` §"State and action rules", including expiry/release, refund/cancellation and duplicate scans.
+- Run concurrent checkout attempts at the last capacity unit and confirm no oversell; verify expired holds release under EL-02.
+- Replay provider callbacks and ticket/export retries; confirm one payment/ticket/check-in and no duplicate export side effects.
+- Test QR tampering, cross-event QR, copied QR, refund after issue and check-in after cancellation.
+
+## Security and operational checks
+
+- Buyer sees only own ticket; entrance sees only check-in functions; public sees only published event fields; worker cannot approve refunds.
+- QR payloads, logs and exports contain no unnecessary PII/provider secrets; retention and formula escaping are verified.
+- Staging smoke, backup restore and one representative event/checkout/payment/ticket/check-in/export verification are recorded before M3.
 
 ## Release gate / evidence register
-No unresolved critical/high security or data-loss defects; business owner approves F1–F4 and exclusions. Record test ID, fixture, environment, result, timestamp, sanitized screenshot/log and reviewer in the actual handover. All current results are **NOT RUN**. Numeric load/accuracy targets require agreed representative samples; no benchmark is invented here.
+
+No unresolved critical/high security, oversell, unpaid-ticket, duplicate-check-in or data-loss defect is accepted. The organizer approves F1–F4, provider/capacity/QR/refund/export rules and exclusions. All current results are **NOT RUN**.
+
+| Evidence item | Required record |
+|---|---|
+| Test execution | Test ID, fixture ID, environment, provider mode, result, timestamp and reviewer |
+| Capacity/payment evidence | Capacity/hold/expiry, provider reference, verification and ticket ID |
+| Check-in/export evidence | QR validation, first/duplicate scan result and export fields/retry |
+| Handover | Accepted limitations, retention owner and client signatory |
