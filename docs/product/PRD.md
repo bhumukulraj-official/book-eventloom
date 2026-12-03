@@ -1,6 +1,6 @@
 # Product requirements — EventLoom
 
-Status: approved for build. Budget envelope: ₹14,000.
+Status: approved for build. Budget envelope: ₹29,000.
 
 ## Business problem
 Creators struggle to sell workshop tickets. The original business claims are supplied assumptions, not independently validated market statistics.

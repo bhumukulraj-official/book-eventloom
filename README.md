@@ -1,6 +1,6 @@
 # EventLoom - Paid Workshop Platform
 
-- Provisional development budget: **₹14,000** (single-business MVP); within the owner's ₹2,000–₹50,000 range. Tax treatment is unconfirmed.
+- Provisional development budget: **₹29,000** (bounded pilot MVP); within the ₹25,000–₹35,000 project range. Tax treatment is unconfirmed.
 - Intended buyer: Creator / Event Organizer. This describes a target persona, not a verified customer.
 - Original concept: Create paid event -> Razorpay checkout -> QR ticket -> check-in.
 - This pack narrows the original promise to an affordable pilot. Original stack suggestions are not mandatory architecture decisions.

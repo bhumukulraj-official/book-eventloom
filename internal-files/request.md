@@ -23,8 +23,8 @@ Create paid event -> Razorpay checkout -> QR ticket -> check-in.
 - **F4:** Scan tickets once at the entrance and export attendee list.
 
 ## Budget the request would carry
-- Proposed: ₹14,000
-- Same amount in paise for `POST /requests`: 1400000
+- Proposed: ₹29,000
+- Same amount in paise for `POST /requests`: 2900000
 - Currency: INR
 - Flexible: no, until a client negotiates
 - Deadline: not set

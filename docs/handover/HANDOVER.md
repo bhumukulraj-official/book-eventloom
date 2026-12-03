@@ -1,6 +1,6 @@
 # Handover — EventLoom
 
-**Handover checklist. No delivery, payment, source transfer or client acceptance has occurred.** Budget: ₹14,000 provisional, not proof of paid work.
+**Handover checklist. No delivery, payment, source transfer or client acceptance has occurred.** Budget: ₹29,000 provisional, not proof of paid work.
 
 ## Deliverable register
 | Item | Current status | Evidence required |
